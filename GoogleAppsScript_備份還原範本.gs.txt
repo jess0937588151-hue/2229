@@ -1,0 +1,68 @@
+/*
+中文備註：這是 Google Apps Script Web App 範本。
+用途：
+1. POST：接收 POS 備份資料，存到 Google Drive
+2. GET：讀取最新一份備份，回傳給 POS 還原
+部署方式：
+1. 建立 Google Apps Script 專案
+2. 貼上本檔程式
+3. 修改 FOLDER_ID
+4. 部署為 Web App，存取權限設為「任何知道連結的人」
+5. 把網址填回 POS 設定頁
+*/
+
+const FOLDER_ID = '請改成你的 Google Drive 資料夾 ID';
+
+function doPost(e) {
+  try {
+    const folder = DriveApp.getFolderById(FOLDER_ID);
+    const raw = e.postData && e.postData.contents ? e.postData.contents : '{}';
+    const data = JSON.parse(raw);
+
+    const filename = 'pos-backup-' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd-HHmmss') + '.json';
+    folder.createFile(filename, JSON.stringify(data, null, 2), MimeType.PLAIN_TEXT);
+
+    return ContentService
+      .createTextOutput(JSON.stringify({ ok: true, message: 'Google Drive 備份成功' }))
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService
+      .createTextOutput(JSON.stringify({ ok: false, message: String(err) }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+}
+
+function doGet() {
+  try {
+    const folder = DriveApp.getFolderById(FOLDER_ID);
+    const files = folder.getFiles();
+    let latestFile = null;
+    let latestTime = 0;
+
+    while (files.hasNext()) {
+      const file = files.next();
+      const updated = file.getLastUpdated().getTime();
+      if (updated > latestTime) {
+        latestTime = updated;
+        latestFile = file;
+      }
+    }
+
+    if (!latestFile) {
+      return ContentService
+        .createTextOutput(JSON.stringify({ ok: false, message: '找不到備份檔' }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    const content = latestFile.getBlob().getDataAsString('utf-8');
+    const data = JSON.parse(content);
+
+    return ContentService
+      .createTextOutput(JSON.stringify({ ok: true, message: 'Google Drive 還原成功', payload: data.payload || data }))
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService
+      .createTextOutput(JSON.stringify({ ok: false, message: String(err) }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+}
